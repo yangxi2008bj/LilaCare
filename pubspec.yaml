@@ -9,6 +9,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
   cupertino_icons: ^1.0.6
 
   # 状态管理
@@ -16,6 +18,9 @@ dependencies:
 
   # 网络请求
   http: ^1.2.0
+
+  # 本地密码哈希
+  crypto: ^3.0.5
 
   # 图表展示
   fl_chart: ^0.66.0
@@ -27,7 +32,7 @@ dependencies:
   path: ^1.8.3
 
   # 日期时间
-  intl: ^0.19.0
+  intl: ^0.20.2
 
   # 图片选择（记录成长照片）
   image_picker: ^1.0.7

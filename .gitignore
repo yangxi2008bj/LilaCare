@@ -10,6 +10,11 @@
 .svn/
 migrate_working_dir/
 
+# Python
+backend/.venv/
+**/__pycache__/
+*.pyc
+
 # IntelliJ related
 *.iml
 *.ipr
@@ -18,6 +23,9 @@ migrate_working_dir/
 
 # VS Code
 .vscode/
+
+# Chrome dev profile (flutter run --web-browser-flag)
+.chrome-dev/
 
 # Flutter/Dart
 .dart_tool/

@@ -1,58 +1,48 @@
-# LilaCare - 婴儿成长记录 App
+# LilaCare
 
-记录宝宝的体重、身高、里程碑等成长数据的 Flutter 应用。
+记录 **0–2 岁**婴幼儿 **饮食** 与 **生长曲线**，并可通过后端接入 **AI 成长分析** 的 Flutter 应用。
 
-## 功能规划
+## 仓库结构
 
-- 📊 体重/身高/头围记录与图表展示
-- 📅 成长里程碑记录
-- 📷 成长照片相册
-- 💉 疫苗接种提醒
-- 📈 与 WHO 生长标准对比
-
-## 项目结构
-
-```
-lib/
-├── main.dart                 # 应用入口
-├── app/                      # 应用层
-│   ├── app.dart              # 根组件、主题、路由配置
-│   └── router/
-│       └── app_router.dart    # 路由定义
-├── core/                     # 核心层（常量、主题、工具）
-│   ├── constants/
-│   └── theme/
-├── features/                 # 功能层（按功能模块划分）
-│   ├── home/
-│   ├── growth/
-│   ├── milestones/
-│   ├── album/
-│   ├── vaccination/
-│   ├── baby_info/
-│   └── settings/
-├── data/                     # 数据层
-│   └── models/
-└── shared/                   # 共享层（可复用组件、服务）
-```
-
-## 依赖说明
-
-| 依赖 | 用途 |
+| 目录 | 说明 |
 |------|------|
-| provider | 状态管理 |
-| http | 网络请求（如需云端同步） |
-| fl_chart | 成长曲线图表 |
-| shared_preferences | 轻量级本地配置 |
-| sqflite | 本地数据库存储 |
-| path_provider | 获取应用目录路径 |
-| intl | 日期时间格式化 |
-| image_picker | 选择成长照片 |
-| go_router | 声明式路由 |
-| flutter_slidable | 滑动操作（删除/编辑） |
-| cached_network_image | 图片缓存 |
+| **`lib/`** | Flutter **前端**（Material 3、底部导航、本地持久化） |
+| **`android/`** | Android 工程（已配置调试期明文 HTTP，便于联调本地 API） |
+| **`ios/`** / **`web/`** / **`windows/`** | 各端 Flutter 输出 |
+| **`backend/`** | **后端** FastAPI：健康检查、成长分析接口（可选 OpenAI） |
 
-## 开始使用
+## 功能概览
 
-1. 确保已安装 [Flutter](https://flutter.dev/docs/get-started/install)
-2. 运行 `flutter pub get` 安装依赖
-3. 运行 `flutter run` 启动应用
+- **首页**：月龄展示、今日进餐次数、快捷记饮食 / 记生长  
+- **饮食**：母乳 / 配方 / 辅食 / 点心 / 饮水 快速打卡  
+- **生长**：体重趋势折线（`fl_chart`）、历史列表  
+- **洞察**：调用后端生成解读（无 Key 时为规则摘要）  
+- **更多**：里程碑、相册、疫苗、设置；支持清除本地档案  
+
+数据默认 **仅存本机**（SharedPreferences）。
+
+## 启动前端
+
+```bash
+flutter pub get
+flutter run
+```
+
+指定 API 地址（例如真机连电脑）：
+
+```bash
+flutter run --dart-define=API_BASE=http://192.168.1.3:8000
+```
+
+## 启动后端
+
+见 [backend/README.md](backend/README.md)。
+
+## 架构说明
+
+- **前端**：`app/`（路由）、`features/`（按业务分模块）、`data/`（模型与 API）、`providers/`（`LilaCareStore`）、`core/`（主题与配置）  
+- **后端**：`app/schemas.py` + `app/services/growth_analysis.py`，便于替换为更强模型或对接医院数据规范  
+
+## 免责声明
+
+应用内与接口返回的文本 **不能替代医疗诊断**，如有健康问题请咨询专业儿科医生。

@@ -1,92 +1,209 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 
-/// 设置 - 应用偏好
+import '../../core/l10n/strings.dart';
+import '../../core/who/vaccination_schedule.dart';
+import '../../providers/lilacare_store.dart';
+import '../../providers/settings_store.dart';
+
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final settings = context.watch<SettingsStore>();
+    final store = context.watch<LilaCareStore>();
+    final s = S.of(context);
+    final t = Theme.of(context);
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('设置'),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => context.pop(),
-        ),
+        title: Text(s.settingsTitle),
+        leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => context.pop()),
       ),
       body: ListView(
         children: [
-          _SettingsSection(
-            title: '通用',
-            children: [
-              _SettingsTile(
-                icon: Icons.notifications_outlined,
-                title: '提醒通知',
-                subtitle: '疫苗接种、体检提醒',
-                trailing: Switch(value: true, onChanged: (_) {}),
-              ),
-              _SettingsTile(
-                icon: Icons.language,
-                title: '语言',
-                subtitle: '简体中文',
-                onTap: () {},
-              ),
-              _SettingsTile(
-                icon: Icons.dark_mode_outlined,
-                title: '深色模式',
-                subtitle: '跟随系统',
-                trailing: Switch(value: false, onChanged: (_) {}),
-              ),
-            ],
+          // ---- General ----
+          _Section(title: s.general, children: [
+            SwitchListTile(
+              secondary: const Icon(Icons.notifications_outlined),
+              title: Text(s.reminders),
+              subtitle: Text(s.remindersDesc),
+              value: settings.reminders,
+              onChanged: (v) => settings.setReminders(v),
+            ),
+            ListTile(
+              leading: const Icon(Icons.language),
+              title: Text(s.language),
+              subtitle: Text(settings.isZh ? s.chinese : s.english),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _pickLanguage(context, settings, s),
+            ),
+            ListTile(
+              leading: const Icon(Icons.dark_mode_outlined),
+              title: Text(s.darkMode),
+              subtitle: Text(_themeModeLabel(settings.themeMode, s)),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _pickThemeMode(context, settings, s),
+            ),
+          ]),
+
+          // ---- Reminders preview ----
+          if (settings.reminders && store.hasChild) ...[
+            _Section(title: s.upcomingReminders, children: [
+              ..._buildReminderTiles(context, store, s, t),
+            ]),
+          ],
+
+          // ---- Data ----
+          _Section(title: s.data, children: [
+            ListTile(
+              leading: const Icon(Icons.backup),
+              title: Text(s.backup),
+              subtitle: Text(s.backupDesc),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {},
+            ),
+            ListTile(
+              leading: const Icon(Icons.restore),
+              title: Text(s.restore),
+              subtitle: Text(s.restoreDesc),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {},
+            ),
+          ]),
+
+          // ---- About ----
+          _Section(title: s.about, children: [
+            ListTile(
+              leading: const Icon(Icons.info_outline),
+              title: Text(s.aboutApp),
+              subtitle: const Text('v1.0.0'),
+              onTap: () {},
+            ),
+            ListTile(
+              leading: const Icon(Icons.privacy_tip_outlined),
+              title: Text(s.privacy),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {},
+            ),
+          ]),
+        ],
+      ),
+    );
+  }
+
+  // ---- Reminder tiles ----
+
+  List<Widget> _buildReminderTiles(BuildContext context, LilaCareStore store, S s, ThemeData t) {
+    final child = store.child!;
+    final isZh = context.read<SettingsStore>().isZh;
+    final fmt = DateFormat(isZh ? 'M月d日' : 'MMM d');
+    final now = DateTime.now();
+
+    final vacReminders = NipSchedule.upcomingVaccines(child.birthDate, store.completedVaccineDoseKeys);
+    final ckReminders = NipSchedule.upcomingCheckups(child.birthDate, store.completedCheckupIds);
+
+    if (vacReminders.isEmpty && ckReminders.isEmpty) {
+      return [
+        ListTile(
+          leading: Icon(Icons.check_circle_outline, color: Colors.green[400]),
+          title: Text(s.noUpcoming),
+        ),
+      ];
+    }
+
+    final tiles = <Widget>[];
+    for (final r in vacReminders) {
+      final name = isZh ? r.vaccine.nameZh : r.vaccine.nameEn;
+      final doseLabel = s.doseN.replaceAll('%d', '${r.dose.dose}');
+      final overdue = r.dueDate.isBefore(now);
+      tiles.add(ListTile(
+        leading: Icon(Icons.vaccines, color: overdue ? t.colorScheme.error : t.colorScheme.primary),
+        title: Text('$name · $doseLabel'),
+        subtitle: Text('${overdue ? s.overdue : s.upcoming} · ${fmt.format(r.dueDate)}'),
+      ));
+    }
+    for (final c in ckReminders) {
+      final name = isZh ? c.nameZh : c.nameEn;
+      final due = child.birthDate.add(Duration(days: c.ageDays));
+      final overdue = due.isBefore(now);
+      tiles.add(ListTile(
+        leading: Icon(Icons.medical_services_outlined,
+            color: overdue ? t.colorScheme.error : t.colorScheme.secondary),
+        title: Text(name),
+        subtitle: Text('${overdue ? s.overdue : s.upcoming} · ${fmt.format(due)}'),
+      ));
+    }
+    return tiles;
+  }
+
+  // ---- Dialogs ----
+
+  String _themeModeLabel(ThemeMode mode, S s) => switch (mode) {
+        ThemeMode.system => s.followSystem,
+        ThemeMode.light => s.lightMode,
+        ThemeMode.dark => s.darkModeOn,
+      };
+
+  Future<void> _pickThemeMode(BuildContext context, SettingsStore settings, S s) async {
+    final mode = await showDialog<ThemeMode>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text(s.darkMode),
+        children: [
+          _radio(ctx, s.followSystem, ThemeMode.system, settings.themeMode),
+          _radio(ctx, s.lightMode, ThemeMode.light, settings.themeMode),
+          _radio(ctx, s.darkModeOn, ThemeMode.dark, settings.themeMode),
+        ],
+      ),
+    );
+    if (mode != null) await settings.setThemeMode(mode);
+  }
+
+  Future<void> _pickLanguage(BuildContext context, SettingsStore settings, S s) async {
+    final locale = await showDialog<Locale>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text(s.language),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, const Locale('zh')),
+            child: ListTile(
+              title: const Text('简体中文'),
+              trailing: settings.isZh ? const Icon(Icons.check, color: Colors.green) : null,
+            ),
           ),
-          _SettingsSection(
-            title: '数据',
-            children: [
-              _SettingsTile(
-                icon: Icons.backup,
-                title: '备份数据',
-                subtitle: '导出到本地',
-                onTap: () {},
-              ),
-              _SettingsTile(
-                icon: Icons.restore,
-                title: '恢复数据',
-                subtitle: '从备份恢复',
-                onTap: () {},
-              ),
-            ],
-          ),
-          _SettingsSection(
-            title: '关于',
-            children: [
-              _SettingsTile(
-                icon: Icons.info_outline,
-                title: '关于 LilaCare',
-                subtitle: '版本 1.0.0',
-                onTap: () {},
-              ),
-              _SettingsTile(
-                icon: Icons.privacy_tip_outlined,
-                title: '隐私政策',
-                onTap: () {},
-              ),
-            ],
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, const Locale('en')),
+            child: ListTile(
+              title: const Text('English'),
+              trailing: !settings.isZh ? const Icon(Icons.check, color: Colors.green) : null,
+            ),
           ),
         ],
+      ),
+    );
+    if (locale != null) await settings.setLocale(locale);
+  }
+
+  Widget _radio(BuildContext ctx, String label, ThemeMode value, ThemeMode current) {
+    return SimpleDialogOption(
+      onPressed: () => Navigator.pop(ctx, value),
+      child: ListTile(
+        title: Text(label),
+        trailing: value == current ? const Icon(Icons.check, color: Colors.green) : null,
       ),
     );
   }
 }
 
-class _SettingsSection extends StatelessWidget {
+class _Section extends StatelessWidget {
   final String title;
   final List<Widget> children;
-
-  const _SettingsSection({
-    required this.title,
-    required this.children,
-  });
+  const _Section({required this.title, required this.children});
 
   @override
   Widget build(BuildContext context) {
@@ -105,33 +222,6 @@ class _SettingsSection extends StatelessWidget {
         ),
         ...children,
       ],
-    );
-  }
-}
-
-class _SettingsTile extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String? subtitle;
-  final Widget? trailing;
-  final VoidCallback? onTap;
-
-  const _SettingsTile({
-    required this.icon,
-    required this.title,
-    this.subtitle,
-    this.trailing,
-    this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ListTile(
-      leading: Icon(icon),
-      title: Text(title),
-      subtitle: subtitle != null ? Text(subtitle!) : null,
-      trailing: trailing ?? (onTap != null ? const Icon(Icons.chevron_right) : null),
-      onTap: onTap,
     );
   }
 }
