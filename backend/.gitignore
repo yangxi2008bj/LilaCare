@@ -1,0 +1,8 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# 用户数据（账号与业务数据，不纳入版本库）
+data/

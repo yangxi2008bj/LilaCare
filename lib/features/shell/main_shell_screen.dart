@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/l10n/strings.dart';
@@ -23,6 +24,13 @@ class _MainShellScreenState extends State<MainShellScreen> {
   void _goDiet() => setState(() => _index = 1);
   void _goGrowth() => setState(() => _index = 2);
 
+  void _onSelect(int i) {
+    if (i == _index) return;
+    // HIG：切换主要视图给予轻量触觉确认。
+    HapticFeedback.selectionClick();
+    setState(() => _index = i);
+  }
+
   @override
   Widget build(BuildContext context) {
     final hasChild = context.select((LilaCareStore s) => s.hasChild);
@@ -43,10 +51,13 @@ class _MainShellScreenState extends State<MainShellScreen> {
     ];
 
     return Scaffold(
-      body: IndexedStack(index: _index, children: pages),
+      body: SafeArea(
+        bottom: false,
+        child: IndexedStack(index: _index, children: pages),
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
+        onDestinationSelected: _onSelect,
         destinations: [
           NavigationDestination(icon: const Icon(Icons.home_outlined), selectedIcon: const Icon(Icons.home), label: s.home),
           NavigationDestination(icon: const Icon(Icons.restaurant_outlined), selectedIcon: const Icon(Icons.restaurant), label: s.diet),

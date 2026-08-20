@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../core/l10n/strings.dart';
 import '../../providers/auth_store.dart';
 import '../../providers/lilacare_store.dart';
+import '../../shared/widgets/adaptive_dialogs.dart';
 
 class MoreTab extends StatelessWidget {
   const MoreTab({super.key});
@@ -50,18 +51,14 @@ class MoreTab extends StatelessWidget {
           title: Text(s.signOut),
           subtitle: Text(s.signOutDesc),
           onTap: () async {
-            final ok = await showDialog<bool>(
-              context: context,
-              builder: (ctx) => AlertDialog(
-                title: Text(s.signOutConfirm),
-                content: Text(s.signOutBody),
-                actions: [
-                  TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(s.cancel)),
-                  FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(s.signOut)),
-                ],
-              ),
+            final ok = await AdaptiveDialogs.confirm(
+              context,
+              title: s.signOutConfirm,
+              message: s.signOutBody,
+              confirmLabel: s.signOut,
+              cancelLabel: s.cancel,
             );
-            if (ok == true && context.mounted) {
+            if (ok && context.mounted) {
               context.read<LilaCareStore>().detachUser();
               await context.read<AuthStore>().logout();
               if (context.mounted) context.go('/login');
@@ -73,18 +70,15 @@ class MoreTab extends StatelessWidget {
           title: Text(s.clearData, style: TextStyle(color: t.colorScheme.error)),
           subtitle: Text(s.clearDataDesc),
           onTap: () async {
-            final ok = await showDialog<bool>(
-              context: context,
-              builder: (ctx) => AlertDialog(
-                title: Text(s.clearDataConfirm),
-                content: Text(s.clearDataBody),
-                actions: [
-                  TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(s.cancel)),
-                  FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(s.clear)),
-                ],
-              ),
+            final ok = await AdaptiveDialogs.confirm(
+              context,
+              title: s.clearDataConfirm,
+              message: s.clearDataBody,
+              confirmLabel: s.clear,
+              cancelLabel: s.cancel,
+              destructive: true,
             );
-            if (ok == true && context.mounted) {
+            if (ok && context.mounted) {
               await context.read<LilaCareStore>().clearChild();
             }
           },

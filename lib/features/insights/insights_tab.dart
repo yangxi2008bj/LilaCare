@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/l10n/strings.dart';
+import '../../data/api/api_exceptions.dart';
 import '../../data/api/growth_analysis_api.dart';
 import '../../providers/lilacare_store.dart';
 
@@ -13,7 +16,6 @@ class InsightsTab extends StatefulWidget {
 
 class _InsightsTabState extends State<InsightsTab> {
   final _api = GrowthAnalysisApi();
-  GrowthAnalysisResult? _result;
   String? _error;
   bool _loading = false;
 
@@ -21,6 +23,7 @@ class _InsightsTabState extends State<InsightsTab> {
     final store = context.read<LilaCareStore>();
     if (!store.hasChild) return;
 
+    HapticFeedback.mediumImpact();
     setState(() {
       _loading = true;
       _error = null;
@@ -31,58 +34,78 @@ class _InsightsTabState extends State<InsightsTab> {
         child: store.child!,
         growth: store.growthPoints,
         recentDiet: store.dietEntries,
+        milestones: store.milestones,
+        vaccinations: store.vaccinations,
       );
-      if (mounted) setState(() => _result = r);
+      if (mounted) {
+        HapticFeedback.selectionClick();
+        // 持久化结果，切 Tab / 重启后可直接展示，无需重新请求
+        await store.setAnalysis(r);
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        HapticFeedback.heavyImpact();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message)),
+        );
+      }
     } catch (e) {
       if (mounted) {
-        setState(() {
-          _error = e.toString();
-          _result = null;
-        });
+        HapticFeedback.heavyImpact();
+        setState(() => _error = e.toString());
       }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
+  String _formatTime(DateTime dt) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${dt.year}-${two(dt.month)}-${two(dt.day)} ${two(dt.hour)}:${two(dt.minute)}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
+    final s = S.of(context);
+    final store = context.watch<LilaCareStore>();
+    final result = store.analysis;
+    final analyzedAt = store.analysisAt;
 
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
         Text(
-          '成长洞察',
+          s.insightsTitle,
           style: t.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 8),
         Text(
-          '结合生长测量与饮食记录，由服务端生成解读（可接入大模型）。',
+          s.insightsIntro,
           style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant),
         ),
         const SizedBox(height: 24),
         FilledButton(
           onPressed: _loading ? null : _run,
           child: _loading
-              ? const Row(
+              ? Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    SizedBox(
+                    const SizedBox(
                       width: 20,
                       height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: CircularProgressIndicator.adaptive(strokeWidth: 2),
                     ),
-                    SizedBox(width: 12),
-                    Text('分析中…'),
+                    const SizedBox(width: 12),
+                    Text(s.analyzing),
                   ],
                 )
-              : const Row(
+              : Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.auto_awesome),
-                    SizedBox(width: 8),
-                    Text('生成分析'),
+                    Icon(result != null ? Icons.refresh : Icons.auto_awesome),
+                    const SizedBox(width: 8),
+                    Text(result != null ? s.regenerateAnalysis : s.generateAnalysis),
                   ],
                 ),
         ),
@@ -100,12 +123,11 @@ class _InsightsTabState extends State<InsightsTab> {
           ),
           const SizedBox(height: 8),
           Text(
-            '请确认已启动后端（见项目 backend/README），\n'
-            '模拟器默认连接 10.0.2.2:8000。',
+            s.backendHint,
             style: t.textTheme.bodySmall,
           ),
         ],
-        if (_result != null) ...[
+        if (result != null) ...[
           const SizedBox(height: 24),
           Card(
             child: Padding(
@@ -118,25 +140,32 @@ class _InsightsTabState extends State<InsightsTab> {
                       Icon(Icons.psychology, color: t.colorScheme.primary),
                       const SizedBox(width: 8),
                       Text(
-                        _result!.source == 'openai' ? '智能解读' : '基础解读',
+                        result.source == 'openai' ? s.smartReading : s.basicReading,
                         style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
                       ),
                     ],
                   ),
+                  if (analyzedAt != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      s.lastAnalyzedAt(_formatTime(analyzedAt)),
+                      style: t.textTheme.labelSmall?.copyWith(color: t.colorScheme.outline),
+                    ),
+                  ],
                   const SizedBox(height: 12),
-                  Text(_result!.summary, style: t.textTheme.bodyLarge),
-                  if (_result!.suggestions.isNotEmpty) ...[
+                  Text(result.summary, style: t.textTheme.bodyLarge),
+                  if (result.suggestions.isNotEmpty) ...[
                     const SizedBox(height: 16),
-                    Text('建议', style: t.textTheme.titleSmall),
+                    Text(s.suggestions, style: t.textTheme.titleSmall),
                     const SizedBox(height: 8),
-                    ..._result!.suggestions.map(
-                      (s) => Padding(
+                    ...result.suggestions.map(
+                      (item) => Padding(
                         padding: const EdgeInsets.only(bottom: 6),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text('• ', style: t.textTheme.bodyLarge),
-                            Expanded(child: Text(s)),
+                            Expanded(child: Text(item)),
                           ],
                         ),
                       ),
@@ -148,7 +177,7 @@ class _InsightsTabState extends State<InsightsTab> {
           ),
           const SizedBox(height: 16),
           Text(
-            _result!.disclaimer,
+            result.disclaimer,
             style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.outline),
           ),
         ],

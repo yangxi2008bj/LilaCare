@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/l10n/strings.dart';
 import '../../providers/auth_store.dart';
 import '../../providers/lilacare_store.dart';
 
@@ -32,6 +33,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
+    final s = S.of(context);
 
     return Scaffold(
       body: SafeArea(
@@ -51,7 +53,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  '0–2 岁饮食与生长记录\n登录后数据仅保存在本机，并按账号隔离',
+                  s.loginTagline,
                   style: t.textTheme.bodyMedium?.copyWith(
                     color: t.colorScheme.onSurfaceVariant,
                     height: 1.35,
@@ -60,14 +62,16 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 const SizedBox(height: 32),
                 SegmentedButton<bool>(
-                  segments: const [
-                    ButtonSegment(value: false, label: Text('登录')),
-                    ButtonSegment(value: true, label: Text('注册')),
+                  segments: [
+                    ButtonSegment(value: false, label: Text(s.login)),
+                    ButtonSegment(value: true, label: Text(s.register)),
                   ],
                   selected: {_register},
-                  onSelectionChanged: (s) {
+                  onSelectionChanged: (sel) {
+                    // 切换登录/注册时清除上一次的错误提示
+                    ScaffoldMessenger.of(context).clearSnackBars();
                     setState(() {
-                      _register = s.first;
+                      _register = sel.first;
                       _pass2Ctrl.clear();
                     });
                   },
@@ -77,10 +81,10 @@ class _LoginScreenState extends State<LoginScreen> {
                   controller: _userCtrl,
                   textInputAction: TextInputAction.next,
                   autocorrect: false,
-                  decoration: const InputDecoration(
-                    labelText: '用户名',
-                    hintText: '至少 2 个字',
-                    prefixIcon: Icon(Icons.person_outline),
+                  decoration: InputDecoration(
+                    labelText: s.username,
+                    hintText: s.usernameHint,
+                    prefixIcon: const Icon(Icons.person_outline),
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -92,8 +96,8 @@ class _LoginScreenState extends State<LoginScreen> {
                     if (!_register) _submit();
                   },
                   decoration: InputDecoration(
-                    labelText: '密码',
-                    hintText: '至少 4 位',
+                    labelText: s.password,
+                    hintText: s.passwordHint,
                     prefixIcon: const Icon(Icons.lock_outline),
                     suffixIcon: IconButton(
                       icon: Icon(_obscure ? Icons.visibility_off : Icons.visibility),
@@ -108,9 +112,9 @@ class _LoginScreenState extends State<LoginScreen> {
                     obscureText: _obscure,
                     textInputAction: TextInputAction.done,
                     onSubmitted: (_) => _submit(),
-                    decoration: const InputDecoration(
-                      labelText: '确认密码',
-                      prefixIcon: Icon(Icons.lock_outline),
+                    decoration: InputDecoration(
+                      labelText: s.confirmPassword,
+                      prefixIcon: const Icon(Icons.lock_outline),
                     ),
                   ),
                 ],
@@ -123,7 +127,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           width: 22,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : Text(_register ? '注册并进入' : '登录'),
+                      : Text(_register ? s.registerAndEnter : s.login),
                 ),
               ],
             ),
@@ -136,16 +140,39 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _submit() async {
     final auth = context.read<AuthStore>();
     final data = context.read<LilaCareStore>();
+    final s = S.of(context);
 
     final u = _userCtrl.text.trim();
     final p = _passCtrl.text;
-    if (u.isEmpty || p.isEmpty) {
-      _toast('请填写用户名和密码');
+
+    // 前置输入校验，给出具体提示
+    if (u.isEmpty && p.isEmpty) {
+      _toast(s.enterUserAndPass);
+      return;
+    }
+    if (u.isEmpty) {
+      _toast(s.enterUsername);
+      return;
+    }
+    if (p.isEmpty) {
+      _toast(s.enterPassword);
       return;
     }
     if (_register) {
+      if (u.length < 2) {
+        _toast(s.usernameTooShort);
+        return;
+      }
+      if (p.length < 4) {
+        _toast(s.passwordTooShort);
+        return;
+      }
+      if (_pass2Ctrl.text.isEmpty) {
+        _toast(s.enterPasswordAgain);
+        return;
+      }
       if (p != _pass2Ctrl.text) {
-        _toast('两次密码不一致');
+        _toast(s.passwordMismatch);
         return;
       }
     }
@@ -153,29 +180,97 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _busy = true);
     try {
       if (_register) {
-        final err = await auth.register(u, p);
+        final result = await auth.register(u, p);
         if (!mounted) return;
-        if (err != null) {
-          _toast(err);
+        if (result != RegisterResult.success) {
+          _handleRegisterFailure(result);
           return;
         }
         await data.loadForUser(auth.currentUserId!);
       } else {
-        final ok = await auth.login(u, p);
+        final result = await auth.login(u, p);
         if (!mounted) return;
-        if (!ok) {
-          _toast('用户名或密码错误');
+        if (result != LoginResult.success) {
+          _handleLoginFailure(result);
           return;
         }
         await data.loadForUser(auth.currentUserId!);
       }
-      if (mounted) context.go('/');
+      if (mounted) {
+        // 成功跳转前清除残留的错误提示，避免 SnackBar 跨页面残留
+        ScaffoldMessenger.of(context).clearSnackBars();
+        context.go('/');
+      }
+    } catch (e) {
+      if (mounted) _toast(S.of(context).operationFailed);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  void _toast(String m) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+  /// 针对不同登录失败原因给出友好提示
+  void _handleLoginFailure(LoginResult result) {
+    final s = S.of(context);
+    switch (result) {
+      case LoginResult.emptyInput:
+        _toast(s.enterUserAndPass);
+        break;
+      case LoginResult.userNotFound:
+        _toast(
+          s.userNotFound,
+          action: SnackBarAction(
+            label: s.goRegister,
+            onPressed: () => setState(() {
+              _register = true;
+              _pass2Ctrl.clear();
+            }),
+          ),
+        );
+        break;
+      case LoginResult.wrongPassword:
+        _toast(s.wrongPassword);
+        break;
+      case LoginResult.networkError:
+        _toast(s.networkError);
+        break;
+      case LoginResult.success:
+        break;
+    }
+  }
+
+  /// 针对不同注册失败原因给出友好提示
+  void _handleRegisterFailure(RegisterResult result) {
+    final s = S.of(context);
+    switch (result) {
+      case RegisterResult.usernameTooShort:
+        _toast(s.usernameTooShortRetry);
+        break;
+      case RegisterResult.passwordTooShort:
+        _toast(s.passwordTooShortRetry);
+        break;
+      case RegisterResult.usernameTaken:
+        _toast(
+          s.usernameTaken,
+          action: SnackBarAction(
+            label: s.goLogin,
+            onPressed: () => setState(() {
+              _register = false;
+              _pass2Ctrl.clear();
+            }),
+          ),
+        );
+        break;
+      case RegisterResult.networkError:
+        _toast(s.networkError);
+        break;
+      case RegisterResult.success:
+        break;
+    }
+  }
+
+  void _toast(String m, {SnackBarAction? action}) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(m), action: action));
   }
 }

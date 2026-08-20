@@ -3,8 +3,11 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/l10n/strings.dart';
 import '../../data/models/diet_entry.dart';
 import '../../providers/lilacare_store.dart';
+import '../../providers/settings_store.dart';
+import '../../shared/widgets/adaptive_dialogs.dart';
 import 'daily_diet_insights.dart';
 
 class DietTab extends StatelessWidget {
@@ -14,13 +17,15 @@ class DietTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = context.watch<LilaCareStore>();
     final entries = store.dietEntries;
+    final s = S.of(context);
     final t = Theme.of(context);
-    final fmt = DateFormat('M月d日 HH:mm');
+    final fmt = DateFormat('M/d HH:mm');
 
     final insights = store.hasChild
         ? DailyDietInsightsBuilder.build(
             child: store.child!,
             allEntries: entries,
+            zh: context.watch<SettingsStore>().isZh,
           )
         : null;
 
@@ -30,7 +35,7 @@ class DietTab extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
           sliver: SliverToBoxAdapter(
             child: Text(
-              '饮食记录',
+              s.dietRecords,
               style: t.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
             ),
           ),
@@ -51,8 +56,9 @@ class DietTab extends StatelessWidget {
               children: DietMealType.values
                   .map(
                     (type) => ActionChip(
-                      label: Text(type.label),
-                      onPressed: () => _openAddDiet(context, type),
+                      avatar: Icon(_iconFor(type), size: 18),
+                      label: Text(s.mealLabel(type.l10nName)),
+                      onPressed: () => _openEditor(context, type: type),
                     ),
                   )
                   .toList(),
@@ -65,7 +71,7 @@ class DietTab extends StatelessWidget {
             hasScrollBody: false,
             child: Center(
               child: Text(
-                '还没有记录\n母乳/配方奶请填写毫升数；其他类型可填文字描述',
+                s.dietHint,
                 textAlign: TextAlign.center,
                 style: t.textTheme.bodyLarge?.copyWith(color: t.colorScheme.outline),
               ),
@@ -78,33 +84,34 @@ class DietTab extends StatelessWidget {
               delegate: SliverChildBuilderDelegate(
                 (context, i) {
                   final e = entries[i];
-                  final detail = _entryDetailLine(e);
-                  return Card(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    child: ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor: t.colorScheme.primaryContainer,
-                        child: Icon(
-                          Icons.restaurant_menu,
-                          color: t.colorScheme.onPrimaryContainer,
-                        ),
-                      ),
-                      title: Text(e.type.label),
-                      subtitle: Text(detail.isEmpty ? fmt.format(e.at) : '${fmt.format(e.at)} · $detail'),
-                    ),
+                  return _DietListItem(
+                    entry: e,
+                    timeText: fmt.format(e.at),
+                    detailText: _entryDetailLine(e),
+                    onTap: () => _openEditor(context, existing: e),
+                    onDelete: () => _confirmRemove(context, e),
                   );
                 },
                 childCount: entries.length,
               ),
             ),
           ),
+        const SliverToBoxAdapter(child: SizedBox(height: 24)),
       ],
     );
   }
 
+  static IconData _iconFor(DietMealType type) => switch (type) {
+        DietMealType.breastMilk => Icons.child_friendly_outlined,
+        DietMealType.formula => Icons.local_drink_outlined,
+        DietMealType.solid => Icons.restaurant_menu,
+        DietMealType.snack => Icons.cookie_outlined,
+        DietMealType.water => Icons.water_drop_outlined,
+      };
+
   /// 列表副标题中的「量」描述
   static String _entryDetailLine(DietEntry e) {
-    if (e.type == DietMealType.breastMilk || e.type == DietMealType.formula) {
+    if (e.type.isMilk) {
       if (e.amountMl != null) return '${e.amountMl} ml';
       if (e.note != null && e.note!.isNotEmpty) return e.note!;
       return '';
@@ -112,55 +119,161 @@ class DietTab extends StatelessWidget {
     return e.note ?? '';
   }
 
-  Future<void> _openAddDiet(BuildContext context, DietMealType type) async {
-    final result = await showDialog<_DietAddResult>(
+  Future<void> _confirmRemove(BuildContext context, DietEntry e) async {
+    final s = S.of(context);
+    final store = context.read<LilaCareStore>();
+    final ok = await AdaptiveDialogs.confirm(
+      context,
+      title: s.deleteRecordConfirm,
+      message: s.deleteRecordBody,
+      confirmLabel: s.delete,
+      cancelLabel: s.cancel,
+      destructive: true,
+    );
+    if (ok) await store.removeDiet(e.id);
+  }
+
+  /// 新增（传 [type]）或编辑（传 [existing]）
+  Future<void> _openEditor(
+    BuildContext context, {
+    DietMealType? type,
+    DietEntry? existing,
+  }) async {
+    final mealType = existing?.type ?? type!;
+    final result = await showDialog<_DietEditResult>(
       context: context,
-      builder: (ctx) => _DietAddDialog(mealType: type),
+      builder: (ctx) => _DietEditDialog(mealType: mealType, existing: existing),
     );
     if (result == null || !context.mounted) return;
-    await context.read<LilaCareStore>().addDiet(
-          type: type,
+    final store = context.read<LilaCareStore>();
+    final s = S.of(context);
+    try {
+      if (existing == null) {
+        await store.addDiet(
+          type: mealType,
           at: result.at,
           amountMl: result.amountMl,
           note: result.note,
         );
+      } else {
+        await store.updateDiet(
+          id: existing.id,
+          type: mealType,
+          at: result.at,
+          amountMl: result.amountMl,
+          note: result.note,
+        );
+      }
+      HapticFeedback.lightImpact();
+    } catch (e) {
+      if (context.mounted) {
+        HapticFeedback.heavyImpact();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(s.saveFailed)),
+        );
+      }
+    }
   }
 }
 
-class _DietAddResult {
-  _DietAddResult({
-    required this.at,
-    this.amountMl,
-    this.note,
+class _DietListItem extends StatelessWidget {
+  const _DietListItem({
+    required this.entry,
+    required this.timeText,
+    required this.detailText,
+    required this.onTap,
+    required this.onDelete,
   });
 
+  final DietEntry entry;
+  final String timeText;
+  final String detailText;
+  final VoidCallback onTap;
+  final Future<void> Function() onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final s = S.of(context);
+
+    return Dismissible(
+      key: ValueKey(entry.id),
+      direction: DismissDirection.endToStart,
+      background: Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 24),
+        decoration: BoxDecoration(
+          color: t.colorScheme.errorContainer,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Icon(Icons.delete_outline, color: t.colorScheme.onErrorContainer),
+      ),
+      confirmDismiss: (_) async {
+        // 复用统一确认弹窗；确认后由回调删除并返回 true
+        final store = context.read<LilaCareStore>();
+        final ok = await AdaptiveDialogs.confirm(
+          context,
+          title: s.deleteRecordConfirm,
+          message: s.deleteRecordBody,
+          confirmLabel: s.delete,
+          cancelLabel: s.cancel,
+          destructive: true,
+        );
+        if (ok) await store.removeDiet(entry.id);
+        return ok;
+      },
+      child: Card(
+        margin: const EdgeInsets.only(bottom: 10),
+        child: ListTile(
+          onTap: onTap,
+          leading: CircleAvatar(
+            backgroundColor: t.colorScheme.primaryContainer,
+            child: Icon(
+              DietTab._iconFor(entry.type),
+              color: t.colorScheme.onPrimaryContainer,
+            ),
+          ),
+          title: Text(s.mealLabel(entry.type.l10nName)),
+          subtitle: Text(detailText.isEmpty ? timeText : '$timeText · $detailText'),
+          trailing: Icon(Icons.chevron_right, color: t.colorScheme.outline),
+        ),
+      ),
+    );
+  }
+}
+
+class _DietEditResult {
+  _DietEditResult({required this.at, this.amountMl, this.note});
   final DateTime at;
   final int? amountMl;
   final String? note;
 }
 
-class _DietAddDialog extends StatefulWidget {
-  const _DietAddDialog({required this.mealType});
+class _DietEditDialog extends StatefulWidget {
+  const _DietEditDialog({required this.mealType, this.existing});
 
   final DietMealType mealType;
+  final DietEntry? existing;
 
   @override
-  State<_DietAddDialog> createState() => _DietAddDialogState();
+  State<_DietEditDialog> createState() => _DietEditDialogState();
 }
 
-class _DietAddDialogState extends State<_DietAddDialog> {
+class _DietEditDialogState extends State<_DietEditDialog> {
   late DateTime _feedingAt;
-  final _mlController = TextEditingController();
-  final _noteController = TextEditingController();
+  late final TextEditingController _mlController;
+  late final TextEditingController _noteController;
 
-  bool get _isMilk =>
-      widget.mealType == DietMealType.breastMilk ||
-      widget.mealType == DietMealType.formula;
+  bool get _isMilk => widget.mealType.isMilk;
 
   @override
   void initState() {
     super.initState();
-    _feedingAt = DateTime.now();
+    final e = widget.existing;
+    _feedingAt = e?.at ?? DateTime.now();
+    _mlController = TextEditingController(text: e?.amountMl?.toString() ?? '');
+    _noteController = TextEditingController(text: e?.note ?? '');
   }
 
   @override
@@ -171,45 +284,40 @@ class _DietAddDialogState extends State<_DietAddDialog> {
   }
 
   void _submit() {
+    final s = S.of(context);
     if (_isMilk) {
       final raw = _mlController.text.trim();
       if (raw.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('请填写奶量（毫升，仅数字）')),
+          SnackBar(content: Text(s.pleaseFillMilkAmount)),
         );
         return;
       }
       final ml = int.tryParse(raw);
       if (ml == null || ml <= 0) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('请输入大于 0 的整数毫升')),
+          SnackBar(content: Text(s.pleaseFillPositiveMilkAmount)),
         );
         return;
       }
       if (ml > 300) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('单次奶量通常不超过 300 ml，请确认后重新输入')),
+          SnackBar(content: Text(s.milkAmountTooLarge)),
         );
         return;
       }
-      Navigator.pop(
-        context,
-        _DietAddResult(at: _feedingAt, amountMl: ml),
-      );
+      Navigator.pop(context, _DietEditResult(at: _feedingAt, amountMl: ml));
       return;
     }
 
     final note = _noteController.text.trim();
     if (note.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请填写食量描述，例如 半碗米粉、半根香蕉')),
+        SnackBar(content: Text(s.pleaseFillFoodAmount)),
       );
       return;
     }
-    Navigator.pop(
-      context,
-      _DietAddResult(at: _feedingAt, note: note),
-    );
+    Navigator.pop(context, _DietEditResult(at: _feedingAt, note: note));
   }
 
   Future<void> _pickFeedingTime() async {
@@ -235,17 +343,19 @@ class _DietAddDialogState extends State<_DietAddDialog> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
-    final dateFmt = DateFormat('yyyy年M月d日');
+    final s = S.of(context);
+    final dateFmt = DateFormat('yyyy-MM-dd');
     final timeFmt = DateFormat('HH:mm');
+    final label = s.mealLabel(widget.mealType.l10nName);
 
     return AlertDialog(
-      title: Text('添加 · ${widget.mealType.label}'),
+      title: Text('${widget.existing == null ? s.addDietRecordFor : s.editDietRecordFor}$label'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('进食时间', style: t.textTheme.titleSmall),
+            Text(s.feedingTime, style: t.textTheme.titleSmall),
             const SizedBox(height: 8),
             OutlinedButton.icon(
               onPressed: _pickFeedingTime,
@@ -254,7 +364,7 @@ class _DietAddDialogState extends State<_DietAddDialog> {
             ),
             const SizedBox(height: 20),
             if (_isMilk) ...[
-              Text('奶量（ml）', style: t.textTheme.titleSmall),
+              Text(s.milkAmount, style: t.textTheme.titleSmall),
               const SizedBox(height: 8),
               TextField(
                 controller: _mlController,
@@ -263,25 +373,25 @@ class _DietAddDialogState extends State<_DietAddDialog> {
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _submit(),
-                autofocus: true,
-                decoration: const InputDecoration(
-                  hintText: '仅填数字，例如 120（上限 300）',
+                autofocus: widget.existing == null,
+                decoration: InputDecoration(
+                  hintText: s.milkAmountHint,
                   counterText: '',
                   suffixText: 'ml',
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
                 ),
               ),
             ] else ...[
-              Text('食量说明', style: t.textTheme.titleSmall),
+              Text(s.foodAmountDesc, style: t.textTheme.titleSmall),
               const SizedBox(height: 8),
               TextField(
                 controller: _noteController,
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _submit(),
-                autofocus: true,
-                decoration: const InputDecoration(
-                  hintText: '例如：半碗米粉、2 勺肉泥',
-                  border: OutlineInputBorder(),
+                autofocus: widget.existing == null,
+                decoration: InputDecoration(
+                  hintText: s.foodAmountHint,
+                  border: const OutlineInputBorder(),
                 ),
               ),
             ],
@@ -291,11 +401,11 @@ class _DietAddDialogState extends State<_DietAddDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
+          child: Text(s.cancel),
         ),
         FilledButton(
           onPressed: _submit,
-          child: const Text('保存'),
+          child: Text(s.save),
         ),
       ],
     );

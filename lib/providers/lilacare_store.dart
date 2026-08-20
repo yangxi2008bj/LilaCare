@@ -3,15 +3,23 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../data/api/user_data_api.dart';
+import '../data/api/growth_analysis_api.dart';
 import '../data/models/child_profile.dart';
 import '../data/models/diet_entry.dart';
 import '../data/models/growth_point.dart';
 import '../data/models/milestone_record.dart';
 import '../data/models/vaccination_record.dart';
 
-/// 业务数据按当前登录用户的 `userId` 分库存储在本地。
+/// 业务数据以整份文档的形式持久化到后端（user_data/{userId}.json）。
+///
+/// 本地 SharedPreferences 仅作为离线缓存兜底：
+/// - 读取时优先后端，后端不可用时回退本地缓存；
+/// - 写入时先写后端，成功后同步刷新本地缓存（后端失败则仅更新缓存，待恢复后重试保存）。
 class LilaCareStore extends ChangeNotifier {
-  LilaCareStore();
+  LilaCareStore({UserDataApi? api}) : _api = api ?? UserDataApi();
+
+  final UserDataApi _api;
 
   String? _userId;
   ChildProfile? _child;
@@ -19,6 +27,13 @@ class LilaCareStore extends ChangeNotifier {
   final List<DietEntry> _diet = [];
   final List<MilestoneRecord> _milestones = [];
   final List<VaccinationRecord> _vaccinations = [];
+
+  /// 最近一次生长洞察分析结果（持久化，避免每次都请求大模型）
+  GrowthAnalysisResult? _analysis;
+  DateTime? _analysisAt;
+
+  /// 最近一次保存是否因后端不可用而只落到了本地缓存
+  bool _pendingSync = false;
 
   bool get hasUser => _userId != null;
   ChildProfile? get child => _child;
@@ -28,11 +43,23 @@ class LilaCareStore extends ChangeNotifier {
   List<VaccinationRecord> get vaccinations => List.unmodifiable(_vaccinations);
   bool get hasChild => _child != null;
 
-  String _childKey(String uid) => 'lila_child_$uid';
-  String _growthKey(String uid) => 'lila_growth_$uid';
-  String _dietKey(String uid) => 'lila_diet_$uid';
-  String _msKey(String uid) => 'lila_milestones_$uid';
-  String _vacKey(String uid) => 'lila_vaccinations_$uid';
+  /// 上次生长洞察分析结果（可能为空）
+  GrowthAnalysisResult? get analysis => _analysis;
+  DateTime? get analysisAt => _analysisAt;
+
+  /// 保存/更新生长洞察分析结果并持久化
+  Future<void> setAnalysis(GrowthAnalysisResult result, {DateTime? at}) async {
+    _ensureUser();
+    _analysis = result;
+    _analysisAt = at ?? DateTime.now();
+    notifyListeners();
+    await _persist();
+  }
+
+  /// 是否存在尚未同步到后端的本地改动
+  bool get pendingSync => _pendingSync;
+
+  String _cacheKey(String uid) => 'lila_data_$uid';
 
   // ---- Milestone helpers ----
 
@@ -62,33 +89,28 @@ class LilaCareStore extends ChangeNotifier {
 
   Future<void> loadForUser(String userId) async {
     _userId = userId;
-    final p = await SharedPreferences.getInstance();
-    await _migrateLegacyKeysIfNeeded(p, userId);
-
     _child = null;
     _growth.clear();
     _diet.clear();
     _milestones.clear();
     _vaccinations.clear();
+    _analysis = null;
+    _analysisAt = null;
+    _pendingSync = false;
 
-    final c = p.getString(_childKey(userId));
-    if (c != null) {
-      _child = ChildProfile.fromJson(jsonDecode(c) as Map<String, dynamic>);
+    Map<String, dynamic>? doc;
+    try {
+      // 优先从后端读取
+      doc = await _api.fetch(userId);
+      // 后端读取成功后刷新本地缓存
+      await _writeCache(userId, doc);
+    } catch (_) {
+      // 后端不可用：回退本地缓存
+      doc = await _readCache(userId);
     }
-    _loadList(p, _growthKey(userId), _growth, GrowthPoint.fromJson);
-    _loadList(p, _dietKey(userId), _diet, DietEntry.fromJson);
-    _loadList(p, _msKey(userId), _milestones, MilestoneRecord.fromJson);
-    _loadList(p, _vacKey(userId), _vaccinations, VaccinationRecord.fromJson);
 
+    if (doc != null && doc.isNotEmpty) _applyDoc(doc);
     notifyListeners();
-  }
-
-  void _loadList<T>(SharedPreferences p, String key, List<T> target,
-      T Function(Map<String, dynamic>) fromJson) {
-    final raw = p.getString(key);
-    if (raw == null) return;
-    final list = jsonDecode(raw) as List<dynamic>;
-    target.addAll(list.map((e) => fromJson(e as Map<String, dynamic>)));
   }
 
   void detachUser() {
@@ -98,23 +120,10 @@ class LilaCareStore extends ChangeNotifier {
     _diet.clear();
     _milestones.clear();
     _vaccinations.clear();
+    _analysis = null;
+    _analysisAt = null;
+    _pendingSync = false;
     notifyListeners();
-  }
-
-  // ---- Legacy migration ----
-
-  Future<void> _migrateLegacyKeysIfNeeded(SharedPreferences p, String userId) async {
-    if (p.getString(_childKey(userId)) != null) return;
-    final oldC = p.getString('lila_child');
-    final oldG = p.getString('lila_growth');
-    final oldD = p.getString('lila_diet');
-    if (oldC == null && oldG == null && oldD == null) return;
-    if (oldC != null) await p.setString(_childKey(userId), oldC);
-    if (oldG != null) await p.setString(_growthKey(userId), oldG);
-    if (oldD != null) await p.setString(_dietKey(userId), oldD);
-    await p.remove('lila_child');
-    await p.remove('lila_growth');
-    await p.remove('lila_diet');
   }
 
   // ---- Child ----
@@ -154,6 +163,28 @@ class LilaCareStore extends ChangeNotifier {
     await _persist();
   }
 
+  Future<void> updateGrowthPoint({
+    required String id,
+    required DateTime date,
+    double? weightKg,
+    double? heightCm,
+    double? headCm,
+  }) async {
+    _ensureUser();
+    final i = _growth.indexWhere((e) => e.id == id);
+    if (i < 0) return;
+    _growth[i] = GrowthPoint(
+      id: id,
+      date: date,
+      weightKg: weightKg,
+      heightCm: heightCm,
+      headCm: headCm,
+    );
+    _growth.sort((a, b) => a.date.compareTo(b.date));
+    notifyListeners();
+    await _persist();
+  }
+
   // ---- Diet ----
 
   Future<void> addDiet({
@@ -180,6 +211,28 @@ class LilaCareStore extends ChangeNotifier {
   Future<void> removeDiet(String id) async {
     _ensureUser();
     _diet.removeWhere((e) => e.id == id);
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> updateDiet({
+    required String id,
+    required DietMealType type,
+    required DateTime at,
+    int? amountMl,
+    String? note,
+  }) async {
+    _ensureUser();
+    final i = _diet.indexWhere((e) => e.id == id);
+    if (i < 0) return;
+    _diet[i] = DietEntry(
+      id: id,
+      at: at,
+      type: type,
+      amountMl: amountMl,
+      note: note,
+    );
+    _diet.sort((a, b) => b.at.compareTo(a.at));
     notifyListeners();
     await _persist();
   }
@@ -227,14 +280,54 @@ class LilaCareStore extends ChangeNotifier {
     _diet.clear();
     _milestones.clear();
     _vaccinations.clear();
+    _analysis = null;
+    _analysisAt = null;
     notifyListeners();
-    final uid = _userId!;
-    final p = await SharedPreferences.getInstance();
-    await p.remove(_childKey(uid));
-    await p.remove(_growthKey(uid));
-    await p.remove(_dietKey(uid));
-    await p.remove(_msKey(uid));
-    await p.remove(_vacKey(uid));
+    await _persist();
+  }
+
+  /// 若上次保存因后端不可用只落到本地，可调用此方法尝试重新同步到后端
+  Future<bool> retrySync() async {
+    if (!_pendingSync || _userId == null) return true;
+    await _persist();
+    return !_pendingSync;
+  }
+
+  // ---- Serialization ----
+
+  Map<String, dynamic> _toDoc() => {
+        if (_child != null) 'child': _child!.toJson(),
+        'growth': _growth.map((e) => e.toJson()).toList(),
+        'diet': _diet.map((e) => e.toJson()).toList(),
+        'milestones': _milestones.map((e) => e.toJson()).toList(),
+        'vaccinations': _vaccinations.map((e) => e.toJson()).toList(),
+        if (_analysis != null)
+          'analysis': {
+            ..._analysis!.toJson(),
+            if (_analysisAt != null) 'at': _analysisAt!.toIso8601String(),
+          },
+      };
+
+  void _applyDoc(Map<String, dynamic> doc) {
+    final c = doc['child'];
+    if (c is Map<String, dynamic>) {
+      _child = ChildProfile.fromJson(c);
+    }
+    _applyList(doc['growth'], _growth, GrowthPoint.fromJson);
+    _applyList(doc['diet'], _diet, DietEntry.fromJson);
+    _applyList(doc['milestones'], _milestones, MilestoneRecord.fromJson);
+    _applyList(doc['vaccinations'], _vaccinations, VaccinationRecord.fromJson);
+    final a = doc['analysis'];
+    if (a is Map<String, dynamic>) {
+      _analysis = GrowthAnalysisResult.fromJson(a);
+      _analysisAt = DateTime.tryParse(a['at'] as String? ?? '');
+    }
+  }
+
+  void _applyList<T>(
+      dynamic raw, List<T> target, T Function(Map<String, dynamic>) fromJson) {
+    if (raw is! List) return;
+    target.addAll(raw.map((e) => fromJson(e as Map<String, dynamic>)));
   }
 
   // ---- Persist ----
@@ -246,15 +339,30 @@ class LilaCareStore extends ChangeNotifier {
   Future<void> _persist() async {
     final uid = _userId;
     if (uid == null) return;
-    final p = await SharedPreferences.getInstance();
-    if (_child != null) {
-      await p.setString(_childKey(uid), jsonEncode(_child!.toJson()));
-    } else {
-      await p.remove(_childKey(uid));
+    final doc = _toDoc();
+
+    // 始终先写本地缓存，保证离线时数据不丢
+    await _writeCache(uid, doc);
+
+    // 再尝试写后端
+    try {
+      await _api.save(uid, doc);
+      _pendingSync = false;
+    } catch (_) {
+      _pendingSync = true;
     }
-    await p.setString(_growthKey(uid), jsonEncode(_growth.map((e) => e.toJson()).toList()));
-    await p.setString(_dietKey(uid), jsonEncode(_diet.map((e) => e.toJson()).toList()));
-    await p.setString(_msKey(uid), jsonEncode(_milestones.map((e) => e.toJson()).toList()));
-    await p.setString(_vacKey(uid), jsonEncode(_vaccinations.map((e) => e.toJson()).toList()));
+  }
+
+  // ---- Local cache ----
+
+  Future<void> _writeCache(String uid, Map<String, dynamic> doc) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_cacheKey(uid), jsonEncode(doc));
+  }
+
+  Future<Map<String, dynamic>?> _readCache(String uid) async {
+    final p = await SharedPreferences.getInstance();
+    final raw = p.getString(_cacheKey(uid));
+    return raw == null ? null : jsonDecode(raw) as Map<String, dynamic>;
   }
 }

@@ -1,3 +1,5 @@
+import '../../core/l10n/strings.dart';
+
 /// 0–2 岁常见进餐类型
 class DietEntry {
   final String id;
@@ -44,11 +46,24 @@ enum DietMealType {
 }
 
 extension DietMealTypeL10n on DietMealType {
+  /// 已废弃：仅作为无 context 场景的中文兜底。UI 请用 `S.of(context).mealLabel(...)`。
   String get label => switch (this) {
         DietMealType.breastMilk => '母乳',
         DietMealType.formula => '配方奶',
         DietMealType.solid => '辅食',
         DietMealType.snack => '点心',
         DietMealType.water => '水 / 稀释饮品',
+      };
+
+  bool get isMilk =>
+      this == DietMealType.breastMilk || this == DietMealType.formula;
+
+  /// 映射到 l10n 用的中立枚举
+  DietMealTypeName get l10nName => switch (this) {
+        DietMealType.breastMilk => DietMealTypeName.breastMilk,
+        DietMealType.formula => DietMealTypeName.formula,
+        DietMealType.solid => DietMealTypeName.solid,
+        DietMealType.snack => DietMealTypeName.snack,
+        DietMealType.water => DietMealTypeName.water,
       };
 }

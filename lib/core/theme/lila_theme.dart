@@ -1,4 +1,15 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+
+/// 全局滚动行为：在所有平台启用 iOS 风格的弹性回弹（HIG：内容边界处的弹性反馈），
+/// 并保留桌面端的鼠标/触控板拖拽支持。
+class LilaScrollBehavior extends MaterialScrollBehavior {
+  const LilaScrollBehavior();
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) =>
+      const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
+}
 
 /// 0–2 岁亲子类产品：柔和、可信、易读
 class LilaTheme {
@@ -35,6 +46,14 @@ class LilaTheme {
       useMaterial3: true,
       colorScheme: scheme,
       scaffoldBackgroundColor: scheme.surface,
+      // iOS 风格的横向滑入/滑出转场（含左滑返回手势）；其他平台维持各自默认。
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+        },
+      ),
       appBarTheme: AppBarTheme(
         centerTitle: true,
         elevation: 0,

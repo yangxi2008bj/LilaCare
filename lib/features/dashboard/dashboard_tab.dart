@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/l10n/strings.dart';
 import '../../core/who/who_growth_standards.dart';
 import '../../providers/lilacare_store.dart';
+import '../../providers/settings_store.dart';
 
 class DashboardTab extends StatelessWidget {
   const DashboardTab({super.key, required this.onAddDiet, required this.onAddGrowth});
@@ -14,7 +16,9 @@ class DashboardTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = context.watch<LilaCareStore>();
     final child = store.child!;
-    final age = _ageLabel(child.birthDate);
+    final s = S.of(context);
+    final isZh = context.watch<SettingsStore>().isZh;
+    final age = _ageLabel(child.birthDate, s);
     final t = Theme.of(context);
 
     final todayDiet = store.dietEntries.where((e) {
@@ -25,8 +29,9 @@ class DashboardTab extends StatelessWidget {
     final who = WhoGrowthStandards.buildSummary(
       child: child,
       growthPoints: store.growthPoints,
+      zh: isZh,
     );
-    final sexLabel = child.isMale ? '男孩' : '女孩';
+    final sexLabel = child.isMale ? s.boy : s.girl;
 
     return CustomScrollView(
       slivers: [
@@ -37,7 +42,7 @@ class DashboardTab extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '你好，${child.name}',
+                  '${s.hello}${child.name}',
                   style: t.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
                 ),
                 const SizedBox(height: 4),
@@ -60,6 +65,7 @@ class DashboardTab extends StatelessWidget {
               growthCount: store.growthPoints.length,
               onDiet: onAddDiet,
               onGrowth: onAddGrowth,
+              s: s,
             ),
           ),
         ),
@@ -72,7 +78,7 @@ class DashboardTab extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'WHO 生长与喂养摘要',
+                    s.whoSummaryTitle,
                     style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                   ),
                 ),
@@ -90,7 +96,7 @@ class DashboardTab extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${who.displayAgeLabel} · $sexLabel · WHO 标准中位数（P50）',
+                      s.medianSubtitle(who.displayAgeLabel, sexLabel),
                       style: t.textTheme.titleSmall?.copyWith(
                         color: t.colorScheme.onSurfaceVariant,
                       ),
@@ -101,7 +107,7 @@ class DashboardTab extends StatelessWidget {
                         Expanded(
                           child: _MedTile(
                             icon: Icons.monitor_weight_outlined,
-                            label: '体重参考',
+                            label: s.weightReference,
                             value: '${who.medianWeightKg.toStringAsFixed(2)} kg',
                           ),
                         ),
@@ -109,7 +115,7 @@ class DashboardTab extends StatelessWidget {
                         Expanded(
                           child: _MedTile(
                             icon: Icons.height,
-                            label: '身长/身高参考',
+                            label: s.lengthReference,
                             value: '${who.medianLengthCm.toStringAsFixed(1)} cm',
                           ),
                         ),
@@ -128,7 +134,7 @@ class DashboardTab extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '结合您的记录',
+                              s.withYourRecords,
                               style: t.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
                             ),
                             if (who.weightCompareLine != null) ...[
@@ -144,7 +150,7 @@ class DashboardTab extends StatelessWidget {
                       ),
                     ],
                     const SizedBox(height: 16),
-                    Text('进食建议', style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+                    Text(s.feedingSuggestions, style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
                     const SizedBox(height: 8),
                     ...who.feedingBullets.map(
                       (s) => Padding(
@@ -163,7 +169,7 @@ class DashboardTab extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    Text('生长与测量', style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+                    Text(s.growthAndMeasurement, style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
                     const SizedBox(height: 8),
                     ...who.growthBullets.map(
                       (s) => Padding(
@@ -183,7 +189,7 @@ class DashboardTab extends StatelessWidget {
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      '以上为科普性摘要，依据 WHO Child Growth Standards 中位数简化计算，不等同临床诊断。若担心生长或营养，请咨询儿科或儿保医生。',
+                      s.whoDisclaimer,
                       style: t.textTheme.bodySmall?.copyWith(
                         color: t.colorScheme.outline,
                         height: 1.35,
@@ -199,7 +205,7 @@ class DashboardTab extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
           sliver: SliverToBoxAdapter(
             child: Text(
-              '小提示',
+              s.tips,
               style: t.textTheme.titleSmall?.copyWith(
                 color: t.colorScheme.onSurfaceVariant,
               ),
@@ -213,7 +219,7 @@ class DashboardTab extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.all(18),
                 child: Text(
-                  '坚持在「生长」里记测量、在「饮食」里打卡，曲线会更清晰；「洞察」里可生成文字解读。',
+                  s.dashboardTip,
                   style: t.textTheme.bodyMedium,
                 ),
               ),
@@ -225,15 +231,15 @@ class DashboardTab extends StatelessWidget {
     );
   }
 
-  static String _ageLabel(DateTime birth) {
+  static String _ageLabel(DateTime birth, S s) {
     final now = DateTime.now();
     final days = now.difference(birth).inDays;
-    if (days < 30) return '出生第 $days 天';
+    if (days < 30) return s.bornDaysAgo(days);
     final months = (days / 30.44).floor();
-    if (months < 24) return '约 $months 个月';
+    if (months < 24) return s.aboutMonths(months);
     final y = months ~/ 12;
     final m = months % 12;
-    return '约 $y 岁${m > 0 ? '$m 个月' : ''}';
+    return s.aboutYears(y, m);
   }
 }
 
@@ -276,12 +282,14 @@ class _HeroCard extends StatelessWidget {
     required this.growthCount,
     required this.onDiet,
     required this.onGrowth,
+    required this.s,
   });
 
   final int dietToday;
   final int growthCount;
   final VoidCallback onDiet;
   final VoidCallback onGrowth;
+  final S s;
 
   @override
   Widget build(BuildContext context) {
@@ -305,9 +313,9 @@ class _HeroCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              _StatChip(icon: Icons.restaurant, label: '今日进餐', value: '$dietToday 次'),
+              _StatChip(icon: Icons.restaurant, label: s.todayMeals, value: s.timesUnit(dietToday)),
               const SizedBox(width: 12),
-              _StatChip(icon: Icons.monitor_heart, label: '生长记录', value: '$growthCount 条'),
+              _StatChip(icon: Icons.monitor_heart, label: s.growthRecords, value: s.recordsUnit(growthCount)),
             ],
           ),
           const SizedBox(height: 20),
@@ -317,7 +325,7 @@ class _HeroCard extends StatelessWidget {
                 child: FilledButton.tonalIcon(
                   onPressed: onDiet,
                   icon: const Icon(Icons.add),
-                  label: const Text('记一笔饮食'),
+                  label: Text(s.addDiet),
                 ),
               ),
               const SizedBox(width: 12),
@@ -325,7 +333,7 @@ class _HeroCard extends StatelessWidget {
                 child: OutlinedButton.icon(
                   onPressed: onGrowth,
                   icon: const Icon(Icons.straighten),
-                  label: const Text('记生长'),
+                  label: Text(s.addGrowth),
                 ),
               ),
             ],

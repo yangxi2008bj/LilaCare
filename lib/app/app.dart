@@ -45,6 +45,7 @@ class _ThemedApp extends StatelessWidget {
     return MaterialApp.router(
       title: 'LilaCare',
       debugShowCheckedModeBanner: false,
+      scrollBehavior: const LilaScrollBehavior(),
       theme: LilaTheme.light(),
       darkTheme: LilaTheme.dark(),
       themeMode: s.themeMode,

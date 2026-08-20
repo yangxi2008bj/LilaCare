@@ -11,7 +11,7 @@ class AppConfig {
     if (kIsWeb) {
       return const String.fromEnvironment(
         'API_BASE',
-        defaultValue: 'http://localhost:8000',
+        defaultValue: 'http://localhost:8001',
       );
     }
     if (Platform.isAndroid) {

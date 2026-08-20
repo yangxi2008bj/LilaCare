@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/l10n/strings.dart';
 import '../../data/models/child_profile.dart';
 import '../../providers/lilacare_store.dart';
 
@@ -36,9 +37,10 @@ class _BabyInfoScreenState extends State<BabyInfoScreen> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
+    final s = S.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('宝宝档案'),
+        title: Text(s.babyProfile),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => context.pop(),
@@ -49,22 +51,22 @@ class _BabyInfoScreenState extends State<BabyInfoScreen> {
         children: [
           TextField(
             controller: _name,
-            decoration: const InputDecoration(labelText: '昵称'),
+            decoration: InputDecoration(labelText: s.nickname),
           ),
           const SizedBox(height: 16),
-          Text('性别', style: t.textTheme.titleSmall),
+          Text(s.gender, style: t.textTheme.titleSmall),
           SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment(value: true, label: Text('男孩')),
-              ButtonSegment(value: false, label: Text('女孩')),
+            segments: [
+              ButtonSegment(value: true, label: Text(s.boy)),
+              ButtonSegment(value: false, label: Text(s.girl)),
             ],
             selected: {_male},
-            onSelectionChanged: (s) => setState(() => _male = s.first),
+            onSelectionChanged: (v) => setState(() => _male = v.first),
           ),
           const SizedBox(height: 16),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('出生日期'),
+            title: Text(s.birthDate),
             subtitle: Text(
               '${_birth.year}-${_birth.month.toString().padLeft(2, '0')}-${_birth.day.toString().padLeft(2, '0')}',
             ),
@@ -95,7 +97,7 @@ class _BabyInfoScreenState extends State<BabyInfoScreen> {
                   );
               if (context.mounted) context.pop();
             },
-            child: const Text('保存'),
+            child: Text(s.save),
           ),
         ],
       ),

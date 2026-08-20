@@ -81,13 +81,17 @@ class MilestonesScreen extends StatelessWidget {
 
   Future<void> _toggle(BuildContext context, LilaCareStore store, String id, DateTime? current) async {
     if (current != null) return;
-    final date = await showDatePicker(
+    final date = await _pickDate(context);
+    if (date != null) await store.setMilestone(id, date);
+  }
+
+  Future<DateTime?> _pickDate(BuildContext context) {
+    return showDatePicker(
       context: context,
       initialDate: DateTime.now(),
       firstDate: DateTime.now().subtract(const Duration(days: 1100)),
       lastDate: DateTime.now(),
     );
-    if (date != null) await store.setMilestone(id, date);
   }
 
   Future<void> _confirmRemove(BuildContext context, LilaCareStore store, String id, S s) async {
@@ -125,12 +129,7 @@ class MilestonesScreen extends StatelessWidget {
       ),
     );
     if (name == null || name.isEmpty || !context.mounted) return;
-    final date = await showDatePicker(
-      context: context,
-      initialDate: DateTime.now(),
-      firstDate: DateTime.now().subtract(const Duration(days: 1100)),
-      lastDate: DateTime.now(),
-    );
+    final date = await _pickDate(context);
     if (date != null && context.mounted) {
       await context.read<LilaCareStore>().setMilestone(name, date);
     }

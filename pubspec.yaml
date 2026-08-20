@@ -29,10 +29,10 @@ dependencies:
   shared_preferences: ^2.2.2
   sqflite: ^2.3.0
   path_provider: ^2.1.2
-  path: ^1.8.3
+  path: ^1.9.1
 
   # 日期时间
-  intl: ^0.20.2
+  intl: ^0.20.3
 
   # 图片选择（记录成长照片）
   image_picker: ^1.0.7

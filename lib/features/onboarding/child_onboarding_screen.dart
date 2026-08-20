@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/l10n/strings.dart';
 import '../../data/models/child_profile.dart';
 
 class ChildOnboardingScreen extends StatefulWidget {
@@ -25,6 +26,7 @@ class _ChildOnboardingScreenState extends State<ChildOnboardingScreen> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
+    final s = S.of(context);
     return Scaffold(
       body: SafeArea(
         child: ListView(
@@ -32,12 +34,12 @@ class _ChildOnboardingScreenState extends State<ChildOnboardingScreen> {
           children: [
             const SizedBox(height: 32),
             Text(
-              '先认识一下\n小宝宝吧',
+              s.onboardTitle,
               style: t.textTheme.headlineMedium?.copyWith(height: 1.2),
             ),
             const SizedBox(height: 8),
             Text(
-              '用于计算月龄、生长曲线与饮食记录上下文。信息仅存于本机。',
+              s.onboardIntro,
               style: t.textTheme.bodyMedium?.copyWith(
                 color: t.colorScheme.onSurfaceVariant,
               ),
@@ -46,26 +48,26 @@ class _ChildOnboardingScreenState extends State<ChildOnboardingScreen> {
             TextField(
               controller: _name,
               textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(
-                labelText: '昵称',
-                hintText: '例如：果果',
+              decoration: InputDecoration(
+                labelText: s.nickname,
+                hintText: s.nicknameHint,
               ),
             ),
             const SizedBox(height: 20),
-            Text('性别', style: t.textTheme.titleSmall),
+            Text(s.gender, style: t.textTheme.titleSmall),
             const SizedBox(height: 8),
             SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(value: true, label: Text('男孩')),
-                ButtonSegment(value: false, label: Text('女孩')),
+              segments: [
+                ButtonSegment(value: true, label: Text(s.boy)),
+                ButtonSegment(value: false, label: Text(s.girl)),
               ],
               selected: {_male},
-              onSelectionChanged: (s) => setState(() => _male = s.first),
+              onSelectionChanged: (v) => setState(() => _male = v.first),
             ),
             const SizedBox(height: 20),
             ListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('出生日期'),
+              title: Text(s.birthDate),
               subtitle: Text(
                 '${_birth.year}-${_birth.month.toString().padLeft(2, '0')}-${_birth.day.toString().padLeft(2, '0')}',
               ),
@@ -83,7 +85,7 @@ class _ChildOnboardingScreenState extends State<ChildOnboardingScreen> {
             const SizedBox(height: 48),
             FilledButton(
               onPressed: _submit,
-              child: const Text('开始记录'),
+              child: Text(s.startRecording),
             ),
           ],
         ),
@@ -95,7 +97,7 @@ class _ChildOnboardingScreenState extends State<ChildOnboardingScreen> {
     final name = _name.text.trim();
     if (name.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请填写宝宝昵称')),
+        SnackBar(content: Text(S.of(context).pleaseFillNickname)),
       );
       return;
     }
